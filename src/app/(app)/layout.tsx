@@ -1,9 +1,11 @@
+import { headers } from "next/headers";
 import { Suspense } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { DevRoleSwitch } from "@/components/DevRoleSwitch";
 import { HeaderNotificationBell } from "@/components/HeaderNotificationBell";
 import { env } from "@/lib/env";
 import { roleAtLeast } from "@/lib/auth/role";
+import { RETURN_TO_HEADER } from "@/lib/auth/proxy-rules";
 import { requireSession } from "@/lib/auth/session";
 import { countPendingRequests } from "@/lib/stock/requests";
 import { WorkbookAlert } from "@/components/settings/WorkbookAlert";
@@ -16,10 +18,24 @@ import { getDrawingNoStyle } from "@/lib/stock/drawing-no-style-queries";
  * 인증 구간 레이아웃. **세션 검증은 여기 한 곳** (CLAUDE.md 8-4절).
  * 🔴 다만 레이아웃은 화면을 그릴 때만 돌므로, 데이터를 바꾸는 서버 액션·API 는 따로 다시 검증한다.
  *
+ * 🔴 서버 레이아웃은 **지금 주소가 무엇인지 알 방법이 없다**(searchParams 도
+ * pathname 도 받지 않는다). 그래서 proxy(src/proxy.ts)가 요청 머리말에 실어 준
+ * 것을 받아 넘긴다. 이것이 없으면 쿠키는 있으나 만료·위조된 세션으로 들어온
+ * 사람이 — proxy 가 통과시키고 여기서 걸리는 그 경우가 — 가려던 주소를 잃고
+ * 첫 화면으로 떨어진다. 세션이 아예 없을 때는 proxy 가 이미 그 주소를 싣고
+ * 로그인 통로로 보냈으므로 여기까지 오지 않는다.
+ *
+ * 🔴 이 값을 믿지 않는다. proxy 가 잡지 않는 주소(/api/auth · /login · /_next ·
+ * 정적 파일 · 지금은 /api/v1·/api/integration 도, auth/proxy-rules.ts 참고)에서는
+ * 브라우저가 보낸 같은 이름의 머리말이 그대로 닿을 수 있다. requireSession 이
+ * 받은 값을 반드시 safeReturnTo 에 통과시키므로(auth/session.ts), 밖을 가리키는
+ * 주소는 여기까지 와도 첫 화면으로 떨어진다.
+ *
  * cookies() 를 읽으므로 이 구간은 전부 동적 렌더링이다 (Next 16: cacheComponents 는 끄여 있음).
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await requireSession("/");
+  const requestedAddress = (await headers()).get(RETURN_TO_HEADER) ?? undefined;
+  const session = await requireSession(requestedAddress);
   // 머리말의 「대기 N」 — 담당자가 알아채게. 실패해도 화면은 떠야 하므로 0 으로.
   const pendingRequests = await countPendingRequests().catch(() => 0);
   // 엑셀 한 벌이 멈춰 있으면(사람이 손댐·쓰기 실패) 관리자 화면 위쪽에 띠 (DESIGN 2-7절). 실패해도 화면은 떠야 하므로 null 로.

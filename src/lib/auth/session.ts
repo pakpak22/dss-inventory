@@ -15,7 +15,7 @@ import { env } from "@/lib/env";
 import { isRole } from "./role";
 import { verifyValue } from "./signed-value";
 import { decodeServiceMenu } from "./service-menu-cookie";
-import { decodeSession, type SessionPayload } from "./session-codec";
+import { decodeSession, safeReturnTo, type SessionPayload } from "./session-codec";
 import { findActiveUserById } from "./users";
 
 /**
@@ -113,10 +113,18 @@ export const getSession = cache(async (): Promise<CurrentSession | null> => {
 /**
  * 보호된 화면의 입구. 세션이 없으면 곧장 통합 로그인으로 보낸다 — 아이디/비밀번호 화면은 없다 (9-6절).
  * `returnTo` 는 로그인 뒤 돌아올 이 사이트 안의 경로.
+ *
+ * 🔴 여기까지 온 값은 무엇이든 `safeReturnTo` 를 거친다. 부르는 쪽이 주소를
+ * 어디서 얻었든(proxy 의 요청 머리말·화면이 적어 둔 제 경로) 믿지 않는다 — proxy
+ * (src/proxy.ts)가 잡지 않는 주소에서는 브라우저가 보낸 같은 이름의 머리말이
+ * 그대로 닿을 수 있다(auth/proxy-rules.ts 머리말).
  */
-export async function requireSession(returnTo = "/"): Promise<CurrentSession> {
+export async function requireSession(returnTo?: string): Promise<CurrentSession> {
   const s = await getSession();
-  if (!s) redirect(`/api/auth/sso/start?returnTo=${encodeURIComponent(returnTo)}`);
+  if (!s) {
+    const target = safeReturnTo(returnTo);
+    redirect(target === "/" ? "/api/auth/sso/start" : `/api/auth/sso/start?returnTo=${encodeURIComponent(target)}`);
+  }
   return s;
 }
 
